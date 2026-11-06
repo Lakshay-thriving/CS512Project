@@ -4,7 +4,7 @@
 
 Echocardiography is the most widely used imaging modality for evaluating cardiac function. A key clinical measurement is **Left Ventricular Ejection Fraction (LVEF, or EF)** — the percentage of blood ejected from the left ventricle with each heartbeat.
 
-In practice, echocardiography acquisitions frequently suffer from **missing or dropped frames** due to probe movement, patient breathing, signal interference, or low frame-rate settings. Standard video-based deep learning models assume complete, uniformly sampled temporal sequences and can degrade significantly when frames are absent.
+In practice, echocardiography acquisitions frequently suffer from **missing or dropped frames** due to probe movement, patient breathing, acoustic shadow, signal interference, or low frame-rate settings. Standard video-based deep learning models assume complete, uniformly sampled temporal sequences and can degrade significantly when frames are absent.
 
 This project investigates whether a **missing-frame-aware temporal model** can maintain EF prediction accuracy under varying levels of frame dropout, compared to conventional 3-D video models that expect complete sequences.
 
@@ -54,15 +54,18 @@ echonet-mamba/
 | File | Purpose |
 |------|---------|
 | `FileList.csv` | Video metadata — columns include `FileName`, `EF`, `ESV`, `EDV`, `NumberOfFrames`, `FPS`, `Split` (TRAIN/VAL/TEST) |
-| `VolumeTracings.csv` | Expert LV contour tracings — columns: `FileName`, `X1`, `Y1`, `X2`, `Y2`, `Frame`. Each row is one line segment of a contour for a specific video and frame |
+| `VolumeTracings.csv` | Expert LV contour tracings — columns: `FileName`, `X1`, `Y1`, `X2`, `Y2`, `Frame`. Each row represents one line segment of an expert contour for a specific video and frame |
 
 ### Configuring the dataset path
 
-The dataset loader (`src/dataset.py`) accepts `data_dir` as a constructor argument pointing to the directory containing `FileList.csv` and `Videos/`. Scripts default to `data/raw/EchoNet-Dynamic/` relative to the project root. Override via command-line arguments:
+The codebase does **not** use a global environment variable (e.g. `DATA_DIR`) for dataset resolution. Paths must be specified directly:
 
-```bash
-python scripts/inspect_dataset.py --data-dir /path/to/EchoNet-Dynamic
-```
+- **In code:** The dataset loader (`src/dataset.py`) requires a `data_dir` argument passed to `EchoNetDataset(data_dir=...)`. This must point to the folder containing both `FileList.csv` and the `Videos/` directory.
+- **In CLI scripts:**
+  - `scripts/inspect_dataset.py`, `scripts/validate_ed_es.py`, `scripts/visualize_missing_frames.py`, and `scripts/visualize_samples.py` accept the `--data-dir` argument to specify custom dataset paths.
+  - `scripts/test_dataloader.py` uses a fixed default path of `data/raw/EchoNet-Dynamic/` relative to the repository root.
+
+When your dataset is extracted to `data/raw/EchoNet-Dynamic/`, pass `--data-dir data/raw/EchoNet-Dynamic` when executing scripts from the project root.
 
 ## 4. Current Implementation
 
@@ -70,7 +73,7 @@ python scripts/inspect_dataset.py --data-dir /path/to/EchoNet-Dynamic
 
 `EchoNetDataset` is a PyTorch `Dataset` that:
 
-- Reads `FileList.csv` and filters by split (TRAIN, VAL, or TEST).
+- Reads `FileList.csv` and filters by split (`"TRAIN"`, `"VAL"`, or `"TEST"`).
 - Loads AVI videos frame-by-frame using OpenCV (BGR → RGB conversion).
 - Extracts a fixed-length clip of **32 frames** with a temporal stride of **2** (i.e., every other frame from a 64-frame window).
 - For training: random start position. For validation/test: deterministic center crop.
@@ -85,19 +88,20 @@ python scripts/inspect_dataset.py --data-dir /path/to/EchoNet-Dynamic
 1. Loads `VolumeTracings.csv` and filters rows for the target video.
 2. For each traced frame, collects unique (x, y) points from line-segment endpoints.
 3. Sorts points by angle around their centroid to form a closed polygon.
-4. Computes the enclosed area using the shoelace formula.
+4. Computes the enclosed cavity area using the shoelace formula.
 5. Assigns ED to the frame with the **larger** LV cavity area and ES to the frame with the **smaller** area.
 6. Marks the mapping as **invalid** if fewer than two frames have valid polygons, or if the relative area difference is ≤1%.
 
-> **Important limitation:** The centroid-angle sorting assumes a roughly convex contour shape. This heuristic works well for the mostly convex LV boundaries in EchoNet-Dynamic but is not a clinically validated ED/ES identification method. Any reported agreement numbers from internal testing use the same geometric heuristic and therefore do not constitute independent clinical validation.
+> **Important distinction:** The official EchoNet-Dynamic dataset provides expert contour tracings for two frames per video, but it does not supply categorical labels indicating which frame is ED and which is ES. Our centroid-angle polygon and shoelace area calculation is a **geometric estimation heuristic**. It assumes a roughly convex LV contour shape, which holds well for apical-4-chamber views, but this heuristic is **not** an independent clinical validation method.
 
 ### ED/ES validation script — `scripts/validate_ed_es.py`
 
-Compares the area-based ED/ES inference against the official tracing frame indices:
+Compares the area-based ED/ES inference against official tracing frame records:
 
-- Samples a configurable number of videos.
-- Computes both official and predicted ED/ES assignments using the same geometric method.
-- Reports agreement statistics (exact match, within-N-frame tolerance, mean absolute error).
+- Samples a configurable number of videos from `VolumeTracings.csv`.
+- Runs the geometric area heuristic to assign predicted ED/ES frames.
+- Checks whether the inferred frame indices correspond to the traced frames and reports internal consistency statistics (exact agreement, within-N-frame tolerance, mean absolute error).
+- **Note:** Because this script compares the heuristic against the tracing frames using the same geometric principles, high agreement numbers represent **internal algorithmic consistency**, not independent clinical diagnostic validation by a panel of cardiologists.
 
 ### Missing-frame simulation — `src/missing_frames.py`
 
@@ -112,24 +116,29 @@ Compares the area-based ED/ES inference against the official tracing frame indic
 
 Supported missing percentages: **0%, 10%, 25%, 50%, 75%, 100%** (any value in [0, 100] is accepted).
 
-> **Limitation:** Zero-filling is a simple synthetic simulation of missing data. Real-world frame loss may exhibit temporal correlation, partial corruption, or non-uniform dropout patterns not captured by this approach.
+> **Limitation:** Zero-filling is a synthetic simulation of missing temporal data. Real-world echocardiographic dropouts may exhibit temporal burst patterns, partial frame corruption, or probe motion artifacts that uniform zero-filling does not replicate.
 
 ### Device selection — `src/device.py`
 
-`get_device()` selects the best available PyTorch device in priority order: CUDA → MPS (Apple Silicon) → CPU.
+`get_device()` dynamically queries PyTorch for hardware accelerators in priority order:
+1. **CUDA** (`torch.cuda.is_available()`): NVIDIA GPUs.
+2. **MPS** (`torch.backends.mps.is_available()`): Apple Silicon GPUs (macOS).
+3. **CPU** (fallback): Standard host processor.
 
-`device_summary()` returns a dictionary describing available hardware.
+`device_summary()` returns a dictionary describing available hardware, GPU model name, and compute capability.
+
+> **Hardware note:** Supporting CUDA and MPS in code does not guarantee GPU execution. The default `requirements.txt` installs a CPU-only PyTorch build (`+cpu`). On systems with an NVIDIA GPU, users must install a CUDA-compatible PyTorch build for CUDA detection to succeed.
 
 ### Utility scripts
 
 | Script | Purpose |
 |--------|---------|
-| `scripts/check_environment.py` | Verifies Python version, installed packages, GPU availability, and dataset presence |
+| `scripts/check_environment.py` | Verifies Python/PyTorch versions, device detection, tensor ops, forward/backward passes, and optimizer parameter updates |
 | `scripts/inspect_dataset.py` | Explores dataset statistics — video counts, frame counts, EF distribution, split sizes |
-| `scripts/test_dataloader.py` | Quick smoke test of the `EchoNetDataset` — loads a batch and prints shapes |
-| `scripts/validate_ed_es.py` | Compares area-based ED/ES inference against official tracing frames |
-| `scripts/visualize_missing_frames.py` | Generates a side-by-side visualization of original and missing-frame clips |
-| `scripts/visualize_samples.py` | Renders sample video frames and dataset statistics |
+| `scripts/test_dataloader.py` | Quick smoke test of `EchoNetDataset` — loads batches and asserts tensor dimensions |
+| `scripts/validate_ed_es.py` | Evaluates internal consistency of geometric ED/ES inference against `VolumeTracings.csv` |
+| `scripts/visualize_missing_frames.py` | Generates side-by-side PNGs comparing original and missing-frame video clips |
+| `scripts/visualize_samples.py` | Renders a grid of sample video frames and overlays EF metadata |
 
 ## 5. Project Structure
 
@@ -141,39 +150,41 @@ echonet-mamba/
 ├── src/
 │   ├── __init__.py
 │   ├── dataset.py              EchoNet-Dynamic PyTorch Dataset
-│   ├── device.py               Automatic device selection
-│   ├── missing_frames.py       Missing-frame simulation
-│   └── tracings.py             ED/ES tracing processing
+│   ├── device.py               Automatic device selection (CUDA → MPS → CPU)
+│   ├── missing_frames.py       Missing-frame simulation and mask generation
+│   └── tracings.py             Area-based ED/ES tracing processing
 ├── scripts/
-│   ├── check_environment.py    Environment verification
-│   ├── inspect_dataset.py      Dataset exploration
-│   ├── test_dataloader.py      Dataloader smoke test
-│   ├── validate_ed_es.py       ED/ES validation
-│   ├── visualize_missing_frames.py  Missing-frame visualization
-│   └── visualize_samples.py    Sample visualization
+│   ├── check_environment.py    Environment and deep-learning compute verification
+│   ├── inspect_dataset.py      Dataset statistics and integrity inspection
+│   ├── test_dataloader.py      Dataloader batch loading smoke test
+│   ├── validate_ed_es.py       ED/ES tracing consistency validation
+│   ├── visualize_missing_frames.py  Missing-frame simulation visualization
+│   └── visualize_samples.py    Sample video frame grid visualizer
 └── tests/
-    ├── test_dataset.py         Dataset loading tests
-    ├── test_missing_frames.py  Missing-frame simulation tests
-    ├── test_tracings.py        ED/ES tracing tests
-    └── test_validation_logic.py  Validation logic tests
+    ├── test_dataset.py         Dataset loading and tensor shape tests
+    ├── test_missing_frames.py  Missing-frame simulation, mask, and input tests
+    ├── test_tracings.py        ED/ES tracing geometry and edge-case tests
+    └── test_validation_logic.py  Validation script logic and error-handling tests
 ```
 
 **Not tracked in Git** (excluded by `.gitignore`):
 
 ```
-data/                   Dataset files (obtain separately)
+data/                   Dataset directory (FileList.csv, VolumeTracings.csv, Videos/)
+*.avi, *.mp4            Echocardiography video files
+*.zip                   Dataset archives (EchoNet-Dynamic.zip)
 .venv/                  Python virtual environment
-outputs/                Generated visualizations and reports
-checkpoints/            Model weights (when training is implemented)
-__pycache__/            Python bytecode caches
-.pytest_cache/          Pytest caches
+outputs/                Generated figures, visual grids, and CSV reports
+checkpoints/            Model weights and training checkpoints
+__pycache__/            Python bytecode caches (*.pyc)
+.pytest_cache/          Pytest execution caches
 ```
 
 ## 6. Installation and Setup
 
 ### Prerequisites
 
-- Python 3.11 (recommended; 3.10+ should work)
+- Python 3.11 (recommended; 3.10+ supported)
 - Git
 - ~12 GB disk space for the EchoNet-Dynamic dataset
 
@@ -198,17 +209,19 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-> **GPU users (CUDA):** The default `requirements.txt` pins CPU-only PyTorch builds. For GPU support, replace the `torch` and `torchvision` lines with the appropriate CUDA wheels from [pytorch.org](https://pytorch.org/get-started/locally/).
+> **GPU users (CUDA):** The default `requirements.txt` specifies CPU-only PyTorch wheels. For NVIDIA GPU acceleration, install the appropriate CUDA build from [pytorch.org](https://pytorch.org/get-started/locally/) (e.g. `pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124`).
 
 ### Dataset placement
 
-Download EchoNet-Dynamic from [echonet.github.io/dynamic](https://echonet.github.io/dynamic/) and extract it:
+Download EchoNet-Dynamic from [echonet.github.io/dynamic](https://echonet.github.io/dynamic/) and extract it into `data/raw/EchoNet-Dynamic`:
 
 ```
 CS512Project/data/raw/EchoNet-Dynamic/
 ├── FileList.csv
 ├── VolumeTracings.csv
 └── Videos/
+    ├── 0X100009310A3BD7FC.avi
+    └── ...
 ```
 
 ### Environment verification
@@ -217,7 +230,7 @@ CS512Project/data/raw/EchoNet-Dynamic/
 python scripts/check_environment.py
 ```
 
-A successful run prints **✓ Environment is READY for deep learning** and exits with code 0.
+A successful run verifies Python, PyTorch, tensor computations, gradient backpropagation, and optimizer updates, outputting `PASS: Environment is READY for deep learning`.
 
 ## 7. Running the Project
 
@@ -233,7 +246,7 @@ python scripts/inspect_dataset.py --data-dir data/raw/EchoNet-Dynamic
 python scripts/test_dataloader.py
 ```
 
-### Validate ED/ES frame identification
+### Validate ED/ES frame identification consistency
 
 ```bash
 python scripts/validate_ed_es.py --data-dir data/raw/EchoNet-Dynamic --samples 100
@@ -242,10 +255,20 @@ python scripts/validate_ed_es.py --data-dir data/raw/EchoNet-Dynamic --samples 1
 ### Visualize missing-frame simulation
 
 ```bash
-python scripts/visualize_missing_frames.py --missing-perc 25 --seed 42
+# Windows PowerShell
+$env:PYTHONPATH="."; python scripts/visualize_missing_frames.py --data-dir data/raw/EchoNet-Dynamic --missing-perc 25 --seed 42
+
+# macOS / Linux
+PYTHONPATH=. python scripts/visualize_missing_frames.py --data-dir data/raw/EchoNet-Dynamic --missing-perc 25 --seed 42
 ```
 
-### Check device availability
+### Visualize sample video frames
+
+```bash
+python scripts/visualize_samples.py --data-dir data/raw/EchoNet-Dynamic --n-frames 12
+```
+
+### Check device selection
 
 ```bash
 python src/device.py
@@ -253,75 +276,83 @@ python src/device.py
 
 ## 8. Testing
 
-Run the full test suite:
+Run the complete test suite:
 
 ```bash
 python -m pytest tests/ -v
 ```
 
-**Latest verified result: 33 passed, 0 failed** (verified 2024-11-07).
+**Latest verified result: 33 passed, 0 failed, 0 skipped** (verified 2026-11-07).
 
 ### Test coverage
 
 | Test file | Tests | What is covered |
 |-----------|-------|-----------------|
-| `test_dataset.py` | 3 | Split filtering, output tensor shape and value range, short-video padding |
-| `test_missing_frames.py` | 25 | 0%/10%/25%/50%/75%/100% missing; mask correctness; reproducibility; input preservation; invalid input handling |
-| `test_tracings.py` | 3 | Area-based ED/ES identification; ambiguous-area rejection; missing-tracing handling |
-| `test_validation_logic.py` | 2 | End-to-end validation with perfect match; single-frame (skip) handling |
+| `tests/test_dataset.py` | 3 | Split filtering (`TRAIN`, `VAL`, `TEST`), output tensor shape `(C, T, H, W)` and `[0, 1]` range, short-video temporal padding |
+| `tests/test_missing_frames.py` | 25 | 0% missing identity check, all-ones mask, exact missing counts at 10/25/50/75%, 100% missing zero-fill and all-zeros mask, mask-to-frame correspondence, random seed reproducibility, input tensor immutability, invalid input validation (non-tensor, 3D, 5D, zero temporal length, negative percentage, percentage > 100) |
+| `tests/test_tracings.py` | 3 | Area-based ED/ES identification from polygon geometry, ambiguous area rejection (≤1% difference), handling of missing tracings |
+| `tests/test_validation_logic.py` | 2 | End-to-end validation accuracy logic with known geometric inputs, single-frame skipping behavior and empty DataFrame schema stability |
 
 ## 9. Planned Work / Roadmap
 
-The following components are **planned but not yet implemented**:
+The following components are **planned for subsequent research phases and not yet implemented**:
 
 ### Experiment infrastructure (Day 4)
 - [ ] Configuration management (`configs/default.yaml`, `src/config.py`)
-- [ ] Experiment logger (`src/logger.py`)
-- [ ] Checkpoint manager (`src/checkpoint.py`)
-- [ ] Evaluation metrics module (`src/metrics.py`)
-- [ ] Integration smoke tests
+- [ ] Experiment logger and artifact tracking (`src/logger.py`)
+- [ ] Model checkpoint manager (`src/checkpoint.py`)
+- [ ] Evaluation metrics module (`src/metrics.py`: MAE, RMSE, Pearson r, R²)
+- [ ] Pipeline integration smoke tests
 
-### Baseline model (Day 5–6)
-- [ ] R3D-18 (3-D ResNet) for EF regression
-- [ ] Training and evaluation loops
-- [ ] Baseline performance on complete videos
+### Baseline model
+- [ ] R3D-18 (3-D ResNet) adaptation for EF regression
+- [ ] Training and validation loops on complete video clips
+- [ ] Reference performance benchmarking
 
 ### Comparison model
-- [ ] R(2+1)D-18 variant (if retained in the research plan)
+- [ ] R(2+1)D-18 architecture variant (if retained in research design)
 
-### Proposed model (Day 7–10)
-- [ ] Missing-frame-aware temporal Mamba model
-- [ ] Frame encoder (lightweight 2-D CNN)
-- [ ] Temporal backbone (Mamba SSM with binary mask embedding)
-- [ ] Regression head
+### Proposed model
+- [ ] Missing-frame-aware temporal Mamba architecture
+- [ ] 2-D spatial frame feature extractor
+- [ ] Temporal Mamba SSM backbone with learned binary mask embeddings
+- [ ] Regression head for beat-to-beat EF estimation
 
-### Experiments (Day 11–14)
-- [ ] Training under each missing-frame percentage
-- [ ] Cross-condition evaluation
-- [ ] Statistical comparison of baseline vs. proposed model
-
-### Analysis and reporting (Day 15–17)
-- [ ] Robustness curves (accuracy vs. missing percentage)
-- [ ] Visualization of model behavior on missing-frame inputs
-- [ ] Final project report
+### Experiments & analysis
+- [ ] Evaluation across 0%, 10%, 25%, 50%, and 75% frame loss conditions
+- [ ] Robustness curves comparing standard 3-D CNN vs. Mamba SSM
+- [ ] Error analysis across patient ejection fraction ranges
 
 ## 10. Reproducibility, Limitations, and Research Notes
 
 ### Random seeds
-- Missing-frame simulation accepts a `seed` parameter for reproducible frame selection.
-- Dataset clip extraction uses Python's `random` module (seed not yet globally controlled — planned for Day 4 infrastructure).
+- `simulate_missing_frames()` accepts an explicit `seed` parameter for reproducible frame dropout.
+- Clip extraction in `EchoNetDataset` currently relies on Python's `random` module for training-split start index selection (global seed management is scheduled for Day 4 experiment infrastructure).
 
 ### Current limitations
-1. **Synthetic missingness only** — Frame dropout is simulated by zero-filling uniformly selected frames. Real clinical frame loss may be temporally correlated or partial.
-2. **No learned imputation** — Missing frames are replaced with zeros rather than interpolated or predicted.
-3. **ED/ES heuristic** — The area-based ED/ES identification uses centroid-angle polygon sorting, which assumes roughly convex LV contours. This has not been validated against independent clinical annotations.
-4. **Single dataset** — All development uses EchoNet-Dynamic. Generalization to other echocardiography datasets has not been tested.
-5. **CPU-only defaults** — The pinned dependencies use CPU-only PyTorch. GPU training requires manual dependency adjustment.
+1. **Synthetic missingness only** — Frame dropout is simulated by zero-filling uniformly selected frames. Real clinical frame loss may involve non-uniform dropouts, acoustic dropouts, or probe readjustment periods.
+2. **No learned imputation** — Missing frames are currently zero-filled without temporal interpolation or learned spatial inpainting.
+3. **Geometric ED/ES heuristic** — Tracing-based ED/ES identification relies on centroid-angle sorting and shoelace area calculation. This assumes roughly star-shaped, convex cavity contours and is not an independent clinical gold standard.
+4. **Single-center dataset** — The current pipeline is built on EchoNet-Dynamic (Stanford University). Generalization across vendors, imaging presets, and acoustic windows has not been evaluated.
+5. **CPU-only defaults** — Pinned dependencies specify CPU wheels; GPU training requires configuring an environment with CUDA-enabled PyTorch.
 
 ## 11. License and Citation
 
-> **Note:** A project license has not yet been established. The license and appropriate dataset citations should be finalized before any public release.
+### Project License
+> **Notice:** No open-source or commercial license has been selected for this project yet. All rights are reserved by the authors. The code is shared on GitHub for research tracking and course assessment purposes. Do not redistribute or use in commercial applications without explicit permission.
 
-The EchoNet-Dynamic dataset is subject to its own [data use agreement](https://echonet.github.io/dynamic/). If you use the dataset, cite the original publication:
+### Dataset Citation
+The EchoNet-Dynamic dataset is governed by the [EchoNet Data Use Agreement](https://echonet.github.io/dynamic/). When using the dataset, cite the original publication:
 
-> Ouyang, D., He, B., Ghorbani, A., et al. "Video-based AI for beat-to-beat assessment of cardiac function." *Nature*, 580, 252–256 (2020). https://doi.org/10.1038/s41586-020-2145-8
+```bibtex
+@article{ouyang2020video,
+  title={Video-based AI for beat-to-beat assessment of cardiac function},
+  author={Ouyang, David and He, Bryan and Ghorbani, Amirata and Yuan, Neal and Ebinger, Joseph and Langlotz, Curtis P and Heidenreich, Paul A and Harrington, Robert A and Liang, David H and Ashley, Euan A and Zou, James Y},
+  journal={Nature},
+  volume={580},
+  number={7802},
+  pages={252--256},
+  year={2020},
+  publisher={Nature Publishing Group}
+}
+```

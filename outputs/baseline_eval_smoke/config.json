@@ -1,0 +1,23 @@
+{
+  "data": "/Users/adithya/Desktop/Projects/AI project/CS512Project/EchoNet-Dynamic",
+  "weights": "/Users/adithya/Desktop/Projects/AI project/CS512Project/echonet_ef_full/best.pt",
+  "output": "outputs/baseline_eval_smoke",
+  "device": "mps",
+  "batch_size": 1,
+  "workers": 0,
+  "seed": 42,
+  "limit": 2,
+  "checkpoint_epoch": 20,
+  "mean": [
+    32.69722366333008,
+    32.875614166259766,
+    33.145782470703125
+  ],
+  "std": [
+    49.94672393798828,
+    49.96401596069336,
+    50.20850372314453
+  ],
+  "protocol": "one fixed random complete clip per test video",
+  "normalization": "recomputed using official TRAIN estimator, seed=0"
+}

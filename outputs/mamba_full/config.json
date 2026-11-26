@@ -1,0 +1,15 @@
+{
+  "data": "/home/shashi/CKA_LLM/Adithya/EchoNet-Dynamic",
+  "output": "/home/shashi/CKA_LLM/Adithya/outputs/mamba_full",
+  "epochs": 45,
+  "batch_size": 4,
+  "workers": 4,
+  "lr": 0.0001,
+  "patience": 8,
+  "min_epochs": 20,
+  "seed": 42,
+  "device": "cuda",
+  "train_limit": null,
+  "val_limit": null,
+  "random_encoder": false
+}

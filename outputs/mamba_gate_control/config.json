@@ -1,0 +1,17 @@
+{
+  "data": "/Users/adithya/Desktop/Projects/AI project/CS512Project/EchoNet-Dynamic",
+  "output": "outputs/mamba_gate_control",
+  "epochs": 4,
+  "batch_size": 4,
+  "workers": 0,
+  "lr": 0.0001,
+  "patience": 8,
+  "min_epochs": 20,
+  "seed": 42,
+  "device": "mps",
+  "train_limit": 64,
+  "val_limit": 32,
+  "random_encoder": false,
+  "identity_unit_gap": false,
+  "complete_prob": 0.5
+}

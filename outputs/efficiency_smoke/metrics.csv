@@ -1,0 +1,3 @@
+model,device,parameters,training_epochs,logged_training_hours,inference_median_ms,inference_mean_ms,inference_p95_ms,memory_mib,memory_kind,dropout_layers,warmup,repeats,clip_shape,inference_scope
+baseline,cpu,31300638,28,20.02033015595542,714.3732919939794,714.3732919939794,714.3732919939794,,CPU; no GPU memory,0,0,1,1x3x32x112x112,network forward only; no video decoding or normalization
+mamba,cpu,11389313,26,0.991344631243911,421.5962910093367,421.5962910093367,421.5962910093367,,CPU; no GPU memory,1,0,1,1x3x32x112x112,network forward only; no video decoding or normalization

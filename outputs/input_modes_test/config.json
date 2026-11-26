@@ -1,0 +1,40 @@
+{
+  "data": "/Users/adithya/Desktop/Projects/AI project/CS512Project/EchoNet-Dynamic",
+  "baseline": "/Users/adithya/Desktop/Projects/AI project/CS512Project/echonet_ef_full/best.pt",
+  "mamba": "/Users/adithya/Desktop/Projects/AI project/CS512Project/outputs/mamba_full/best.pt",
+  "paired_masks": "/Users/adithya/Desktop/Projects/AI project/CS512Project/paired_test/masks.jsonl",
+  "ratio": 0.25,
+  "patterns": [
+    "random",
+    "block"
+  ],
+  "modes": [
+    "remove",
+    "zero",
+    "repeat",
+    "interpolate"
+  ],
+  "seed": 42,
+  "official_test_n": 1276,
+  "evaluated_n": 1276,
+  "baseline_mean": [
+    32.39849090576172,
+    32.58031463623047,
+    32.85612487792969
+  ],
+  "baseline_std": [
+    49.72404479980469,
+    49.73794174194336,
+    49.99112319946289
+  ],
+  "mamba_mean": [
+    32.1740608215332,
+    32.352752685546875,
+    32.7122917175293
+  ],
+  "mamba_std": [
+    49.5556640625,
+    49.68516540527344,
+    50.06491470336914
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "epochs": 3,
+  "train_size": 32,
+  "val_size": 16,
+  "batch_size": 2,
+  "output": "outputs/mamba_pilot",
+  "seed": 42,
+  "device": "mps",
+  "fixed_clips": true
+}

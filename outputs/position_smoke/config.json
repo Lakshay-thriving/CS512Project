@@ -1,0 +1,42 @@
+{
+  "data": "/Users/adithya/Desktop/Projects/AI project/CS512Project/EchoNet-Dynamic",
+  "baseline": "/Users/adithya/Desktop/Projects/AI project/CS512Project/echonet_ef_full/best.pt",
+  "mamba": "/Users/adithya/Desktop/Projects/AI project/CS512Project/outputs/mamba_full/best.pt",
+  "device": "mps",
+  "seed": 42,
+  "limit": 3,
+  "official_test_n": 1276,
+  "eligible_total": 563,
+  "evaluated_n": 3,
+  "excluded": {
+    "cannot_fit_all_four_8_frame_blocks": 691,
+    "video_shorter_than_64_frames": 10,
+    "ED_not_before_ES": 12
+  },
+  "missing_frames": 8,
+  "clip_length": 32,
+  "stride": 2,
+  "phase_rule": "ED/ES from traced LV area; exact ES sample; ED within 1 raw frame",
+  "systole_rule": "8-frame block strictly between ED and ES",
+  "diastole_rule": "8-frame block strictly after ES, toward clip end",
+  "baseline_mean": [
+    32.39849090576172,
+    32.58031463623047,
+    32.85612487792969
+  ],
+  "baseline_std": [
+    49.72404479980469,
+    49.73794174194336,
+    49.99112319946289
+  ],
+  "mamba_mean": [
+    32.1740608215332,
+    32.352752685546875,
+    32.7122917175293
+  ],
+  "mamba_std": [
+    49.5556640625,
+    49.68516540527344,
+    50.06491470336914
+  ]
+}

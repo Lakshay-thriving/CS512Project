@@ -47,8 +47,9 @@ After a fresh Git clone, run `bash experiments/phase_consistency/prepare_bundle.
 from the project root after putting the dataset and original best checkpoints
 in their documented local locations, and after obtaining the upstream EchoNet
 source in `dynamic-master/`. The script creates those links; Git does not store
-the videos, weights, or upstream source. The upstream repository's bundled
-license notice restricts redistribution.
+the videos, weights, or upstream source. Model checkpoints must be supplied
+separately before assembling the server bundle. The upstream repository's
+bundled license notice restricts redistribution.
 
 Create and activate a Python 3.11 Conda environment, then install the runtime
 dependencies from inside the transferred folder:

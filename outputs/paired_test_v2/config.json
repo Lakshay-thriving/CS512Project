@@ -1,0 +1,33 @@
+{
+  "data": "/home/shashi/CKA_LLM/Adithya/EchoNet-Dynamic",
+  "baseline": "/home/shashi/CKA_LLM/Adithya/echonet_ef_full/best.pt",
+  "mamba": "outputs/mamba_v2/best.pt",
+  "output": "outputs/paired_test_v2",
+  "device": "cuda",
+  "seed": 42,
+  "limit": null,
+  "n": 1276,
+  "baseline_epoch": 20,
+  "mamba_epoch": 16,
+  "baseline_mean": [
+    32.38493347167969,
+    32.52044677734375,
+    32.82689666748047
+  ],
+  "baseline_std": [
+    49.72456741333008,
+    49.73099136352539,
+    49.98214340209961
+  ],
+  "mamba_mean": [
+    32.1740608215332,
+    32.352752685546875,
+    32.7122917175293
+  ],
+  "mamba_std": [
+    49.5556640625,
+    49.68516540527344,
+    50.06491470336914
+  ],
+  "protocol": "one fixed random 32-frame stride-2 clip per test video; removal"
+}

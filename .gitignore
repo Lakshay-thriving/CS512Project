@@ -70,8 +70,8 @@ wandb/
 mlruns/
 
 # Local links used to assemble the standalone phase-consistency server bundle.
-# Source code lives in the top-level src/ and scripts/ directories; data and
-# checkpoints are transferred with rsync -L, never committed to Git.
+# Source code lives in the top-level src/ and scripts/ directories. The dataset
+# and local bundle links stay outside Git. Large weights require Git LFS.
 experiments/phase_consistency/EchoNet-Dynamic
 experiments/phase_consistency/dynamic-master
 experiments/phase_consistency/src

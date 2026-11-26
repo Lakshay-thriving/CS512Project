@@ -1,0 +1,11 @@
+{
+  "model": "/Users/adithya/Desktop/Projects/AI project/CS512Project/outputs/mamba_full/best.pt",
+  "paired_masks": "/Users/adithya/Desktop/Projects/AI project/CS512Project/paired_test/masks.jsonl",
+  "official_test_n": 1276,
+  "sample_n": 1276,
+  "seed": 2026,
+  "passes": 30,
+  "device": "mps",
+  "method": "30-pass MC dropout at the trained regression head; deterministic encoder and state-space blocks",
+  "baseline_dropout": "R(2+1)D-18 baseline has no dropout layer; MC dropout is inapplicable"
+}

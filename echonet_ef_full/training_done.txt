@@ -1,0 +1,1 @@
+Early stopped after 28 epochs; best epoch 20.

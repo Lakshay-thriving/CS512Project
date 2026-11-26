@@ -1,0 +1,17 @@
+{
+  "data": "/Users/adithya/Desktop/Projects/AI project/CS512Project/experiments/phase_consistency/EchoNet-Dynamic",
+  "output": "outputs/phase_consistency_bundle_smoke",
+  "device": "mps",
+  "epochs": 1,
+  "batch_size": 1,
+  "workers": 0,
+  "lr": 0.0001,
+  "consistency_weight": 0.25,
+  "patience": 8,
+  "min_epochs": 1,
+  "seed": 42,
+  "train_limit": 1,
+  "val_limit": 1,
+  "init_checkpoint": "experiments/phase_consistency/outputs/mamba_full/best.pt",
+  "random_encoder": false
+}

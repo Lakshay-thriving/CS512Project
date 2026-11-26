@@ -48,8 +48,8 @@ class EchoNetDataset(Dataset):
         meta = pd.read_csv(meta_path)
         if "Split" not in meta.columns:
             raise KeyError("'Split' column missing in FileList.csv")
-        self.meta = meta[meta["Split"] == split].reset_index(drop=True)
         self.split = split.upper()
+        self.meta = meta[meta["Split"].astype(str).str.upper() == self.split].reset_index(drop=True)
         # Pre‑compute list of filenames for quick access
         self.filenames: List[str] = self.meta["FileName"].astype(str).tolist()
         self.efs: List[float] = self.meta["EF"].astype(float).tolist()
@@ -110,10 +110,10 @@ class EchoNetDataset(Dataset):
                 indices.append(total_frames - 1)  # repeat last frame index
         return indices
 
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.float32, str]:
+    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, torch.Tensor, str]:
         filename = self.filenames[idx]
         ef = self.efs[idx]
-        video_path = self.videos_dir / f"{filename}.avi"
+        video_path = self.videos_dir / (filename if filename.lower().endswith(".avi") else f"{filename}.avi")
         frames_np = self._load_video(video_path)  # (N, H, W, 3)
         total_frames = frames_np.shape[0]
         training = self.split == "TRAIN"

@@ -1,5 +1,7 @@
 # ── Dataset (entire data directory and dataset archives) ─────────────────────
 data/
+EchoNet-Dynamic/
+dynamic-master/
 *.avi
 *.mp4
 *.zip
@@ -66,3 +68,13 @@ logs/
 # ── Wandb / MLflow / experiment trackers ─────────────────────────────────────
 wandb/
 mlruns/
+
+# Local links used to assemble the standalone phase-consistency server bundle.
+# Source code lives in the top-level src/ and scripts/ directories; data and
+# checkpoints are transferred with rsync -L, never committed to Git.
+experiments/phase_consistency/EchoNet-Dynamic
+experiments/phase_consistency/dynamic-master
+experiments/phase_consistency/src
+experiments/phase_consistency/scripts
+experiments/phase_consistency/echonet_ef_full
+experiments/phase_consistency/outputs

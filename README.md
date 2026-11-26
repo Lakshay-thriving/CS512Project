@@ -10,12 +10,24 @@ This project investigates whether a **missing-frame-aware temporal model** can m
 
 ## 2. Research Objectives
 
-1. **Baseline EF prediction** — Train a standard 3-D CNN on complete echocardiography video clips and establish reference accuracy.
+1. **Baseline EF prediction** — Train the EchoNet-Dynamic R(2+1)D-18 EF regressor on complete echocardiography video clips and establish reference accuracy.
 2. **Missing-frame robustness** — Evaluate how prediction quality degrades as increasing percentages of frames are synthetically removed (0%, 10%, 25%, 50%, 75%).
 3. **Missing-frame-aware model** — Develop a temporal model (based on the Mamba state-space architecture) that receives an explicit binary mask indicating which frames are present, enabling it to handle irregular temporal inputs.
 4. **Comparative analysis** — Quantify the accuracy gap between the baseline and the proposed model across all missing-frame conditions.
 
-> **Status:** The dataset pipeline, missing-frame simulation, and ED/ES tracing utilities are implemented and tested. Model architectures, training loops, and experiment infrastructure are **planned but not yet implemented**.
+> **Status (November 2026):** The official R(2+1)D-18 EF baseline, missing-frame-aware Mamba, and paired official TEST evaluation are complete. The original Mamba is the main proposed model. A later phase-consistency loss was tested with a matched control and showed no clear overall benefit; see [phase-consistency results](experiments/phase_consistency/RESULTS.md). The dataset, model checkpoints, and upstream EchoNet source are excluded from Git and must be obtained separately.
+
+### Current EF results
+
+The main comparison uses one 32-frame, stride-2 clip per official TEST video
+(1,276 videos). Missing frames are **removed**, leaving a shorter clip; both
+models see the same clip and missing mask. The baseline's complete-clip MAE was
+**4.264 EF points** and the original Mamba's was **4.926**. At 75% consecutive
+missing frames, MAE was **9.511** for the baseline and **6.096** for the
+original Mamba. Full condition metrics are in `paired_test/metrics.csv` when
+the saved evaluation artifact is available locally. Additional experiments,
+including the 261-video exact ED/ES position subset, are described in
+[phase-consistency results](experiments/phase_consistency/RESULTS.md).
 
 ## 3. Dataset
 
@@ -30,23 +42,20 @@ This project uses the [EchoNet-Dynamic](https://echonet.github.io/dynamic/) data
 
 ### Obtaining the dataset
 
-The dataset is **not included in this repository**. It must be obtained separately from the [EchoNet-Dynamic website](https://echonet.github.io/dynamic/) under its applicable data use agreement.
+The dataset is **not included in this repository**. It must be obtained separately from the [EchoNet-Dynamic website](https://echonet.github.io/dynamic/) under its applicable data use agreement. The upstream implementation should likewise be obtained from [echonet/dynamic](https://github.com/echonet/dynamic); its bundled license notice restricts redistribution.
 
 ### Expected directory structure
 
-After downloading and extracting, place the dataset so the project can find it at:
+For the completed EF experiments, place the extracted dataset at the project
+root (or pass its location with `--data`):
 
 ```
-echonet-mamba/
-└── data/
-    └── raw/
-        └── EchoNet-Dynamic/
-            ├── FileList.csv
-            ├── VolumeTracings.csv
-            └── Videos/
-                ├── 0X100009310A3BD7FC.avi
-                ├── 0X1002E8FBACD08477.avi
-                └── ... (~10,030 .avi files)
+CS512Project/
+└── EchoNet-Dynamic/
+    ├── FileList.csv
+    ├── VolumeTracings.csv
+    └── Videos/
+        └── ... (~10,030 .avi files)
 ```
 
 ### Key CSV files
@@ -58,14 +67,17 @@ echonet-mamba/
 
 ### Configuring the dataset path
 
-The codebase does **not** use a global environment variable (e.g. `DATA_DIR`) for dataset resolution. Paths must be specified directly:
+The original helper scripts use `--data-dir`, while the completed EF training
+and evaluation scripts use `--data` (or `DATA_DIR` in their shell launchers).
+The older loader in `src/dataset.py` also accepts a direct path:
 
 - **In code:** The dataset loader (`src/dataset.py`) requires a `data_dir` argument passed to `EchoNetDataset(data_dir=...)`. This must point to the folder containing both `FileList.csv` and the `Videos/` directory.
-- **In CLI scripts:**
+- **In older CLI scripts:**
   - `scripts/inspect_dataset.py`, `scripts/validate_ed_es.py`, `scripts/visualize_missing_frames.py`, and `scripts/visualize_samples.py` accept the `--data-dir` argument to specify custom dataset paths.
   - `scripts/test_dataloader.py` uses a fixed default path of `data/raw/EchoNet-Dynamic/` relative to the repository root.
 
-When your dataset is extracted to `data/raw/EchoNet-Dynamic/`, pass `--data-dir data/raw/EchoNet-Dynamic` when executing scripts from the project root.
+For the main EF experiments, use `--data EchoNet-Dynamic` when running from the
+project root. The older visualization scripts can still use `--data-dir`.
 
 ## 4. Current Implementation
 
@@ -105,7 +117,10 @@ Compares the area-based ED/ES inference against official tracing frame records:
 
 ### Missing-frame simulation — `src/missing_frames.py`
 
-`simulate_missing_frames()` synthetically removes frames from a video clip:
+The completed EF comparison uses `make_mask()` and **removal**: missing frames
+are deleted, and the Mamba receives the original clip positions of the frames
+that remain. `simulate_missing_frames()` is an earlier helper that uses zero
+filling instead:
 
 - **Input:** A tensor of shape `(C, T, H, W)` and a missing percentage (0–100).
 - **Missing count:** `round(T × percentage / 100)`, clamped to [0, T].
@@ -117,6 +132,10 @@ Compares the area-based ED/ES inference against official tracing frame records:
 Supported missing percentages: **0%, 10%, 25%, 50%, 75%, 100%** (any value in [0, 100] is accepted).
 
 > **Limitation:** Zero-filling is a synthetic simulation of missing temporal data. Real-world echocardiographic dropouts may exhibit temporal burst patterns, partial frame corruption, or probe motion artifacts that uniform zero-filling does not replicate.
+
+The main experiment also includes consecutive missing blocks; its metrics are
+from the removal setting. Zero filling, repetition, and interpolation were
+separate supplementary input-mode checks.
 
 ### Device selection — `src/device.py`
 
@@ -165,6 +184,7 @@ echonet-mamba/
     ├── test_missing_frames.py  Missing-frame simulation, mask, and input tests
     ├── test_tracings.py        ED/ES tracing geometry and edge-case tests
     └── test_validation_logic.py  Validation script logic and error-handling tests
+dynamic-master/               Authors' original EchoNet-Dynamic implementation
 ```
 
 **Not tracked in Git** (excluded by `.gitignore`):
@@ -234,6 +254,26 @@ A successful run verifies Python, PyTorch, tensor computations, gradient backpro
 
 ## 7. Running the Project
 
+### Reproduce the complete-video EF baseline with the authors' implementation
+
+On Apple Silicon, after activating a Python environment with the required packages, run `bash scripts/run_official_ef_mps.sh` from the project root. The script checks the three dataset inputs and MPS availability, then launches the authors' training and test command under `caffeinate` with batch size 4. Override `PYTHON_BIN`, `DATA_DIR`, `OUTPUT_DIR`, `EPOCHS`, `BATCH_SIZE`, `NUM_WORKERS`, or `TRAIN_PATIENTS` as environment variables if needed. Separate output directories are used for different training-set sizes and epoch counts so a later run cannot accidentally resume from a different experiment. Set `RUN_TEST=0` for a training pilot; the default runs the full validation and test evaluation after training.
+
+The original EchoNet-Dynamic code must be placed in `dynamic-master/` after obtaining it from the upstream authors; it is intentionally not committed here. It expects a dataset directory containing **all three** of `FileList.csv`, `VolumeTracings.csv`, and `Videos/`. Its dataset loader checks the traced frames even for EF-only training. Place the dataset at the project root in `EchoNet-Dynamic/`; run from `dynamic-master/` in an environment with its dependencies installed:
+
+```bash
+cd dynamic-master
+python -m echonet video \
+  --data_dir ../EchoNet-Dynamic \
+  --output ../outputs/official_ef \
+  --model_name r2plus1d_18 \
+  --frames 32 --period 2 \
+  --pretrained --batch_size 4 --num_epochs 45 --device mps --run_test
+```
+
+The model is the paper's Kinetics-400 initialized R(2+1)D-18 clip-level EF regressor. The 4-video batch is a hardware adjustment for this 16 GB Mac; the paper used a larger batch. The authors' script trains on the dataset's TRAIN split, selects the lowest validation-loss checkpoint, and reports one-clip and all-clip validation/test results. `--run_test` is essential: without it, the official command trains but skips test evaluation. Results are written to `outputs/official_ef/`. The paper's separate segmentation and beat-by-beat aggregation stages are outside this first EF baseline run. The local copy of the official script has one compatibility adjustment to accept `--device mps`.
+
+The copied `dynamic-master/requirements.txt` pins 2021 packages, including PyTorch 1.8, and is not a portable installation recipe for a current Python environment. Install a compatible PyTorch/Torchvision pair and the package's remaining dependencies for your platform; retain versions and command line in the final experiment report. A run without the actual dataset does not produce a valid reproduction result.
+
 ### Inspect the dataset
 
 ```bash
@@ -293,45 +333,32 @@ python -m pytest tests/ -v
 | `tests/test_tracings.py` | 3 | Area-based ED/ES identification from polygon geometry, ambiguous area rejection (≤1% difference), handling of missing tracings |
 | `tests/test_validation_logic.py` | 2 | End-to-end validation accuracy logic with known geometric inputs, single-frame skipping behavior and empty DataFrame schema stability |
 
-## 9. Planned Work / Roadmap
+## 9. Completed EF experiments
 
-The following components are **planned for subsequent research phases and not yet implemented**:
+- Trained the official R(2+1)D-18 clip-level baseline on complete videos.
+- Trained the 2-D encoder plus gap-aware temporal Mamba EF regressor in
+  `src/mamba_ef.py` using the official TRAIN/VAL splits.
+- Evaluated both models on the same official TEST clips and masks at 0%, 10%,
+  25%, 50%, and 75% missing frames, with random and consecutive removal.
+- Tested missing-frame positions using traced ED/ES frames. The exact-phase
+  subset contains 261 eligible TEST clips, not the whole TEST split.
+- Ran the paired phase-consistency fine-tuning ablation with `lambda=0` and
+  `lambda=0.25`. It gave no clear overall gain; see
+  [RESULTS.md](experiments/phase_consistency/RESULTS.md).
 
-### Experiment infrastructure (Day 4)
-- [ ] Configuration management (`configs/default.yaml`, `src/config.py`)
-- [ ] Experiment logger and artifact tracking (`src/logger.py`)
-- [ ] Model checkpoint manager (`src/checkpoint.py`)
-- [ ] Evaluation metrics module (`src/metrics.py`: MAE, RMSE, Pearson r, R²)
-- [ ] Pipeline integration smoke tests
-
-### Baseline model
-- [ ] R3D-18 (3-D ResNet) adaptation for EF regression
-- [ ] Training and validation loops on complete video clips
-- [ ] Reference performance benchmarking
-
-### Comparison model
-- [ ] R(2+1)D-18 architecture variant (if retained in research design)
-
-### Proposed model
-- [ ] Missing-frame-aware temporal Mamba architecture
-- [ ] 2-D spatial frame feature extractor
-- [ ] Temporal Mamba SSM backbone with learned binary mask embeddings
-- [ ] Regression head for beat-to-beat EF estimation
-
-### Experiments & analysis
-- [ ] Evaluation across 0%, 10%, 25%, 50%, and 75% frame loss conditions
-- [ ] Robustness curves comparing standard 3-D CNN vs. Mamba SSM
-- [ ] Error analysis across patient ejection fraction ranges
+The complete and missing-frame comparison uses one clip-level EF prediction per
+video. The extra phase-consistency experiment is reported separately and does
+not replace the original Mamba model.
 
 ## 10. Reproducibility, Limitations, and Research Notes
 
 ### Random seeds
 - `simulate_missing_frames()` accepts an explicit `seed` parameter for reproducible frame dropout.
-- Clip extraction in `EchoNetDataset` currently relies on Python's `random` module for training-split start index selection (global seed management is scheduled for Day 4 experiment infrastructure).
+- Clip extraction in this repository's `EchoNetDataset` relies on Python's `random` module for training-split start index selection. The authors' `dynamic-master/` code has its own loader and seed management.
 
 ### Current limitations
-1. **Synthetic missingness only** — Frame dropout is simulated by zero-filling uniformly selected frames. Real clinical frame loss may involve non-uniform dropouts, acoustic dropouts, or probe readjustment periods.
-2. **No learned imputation** — Missing frames are currently zero-filled without temporal interpolation or learned spatial inpainting.
+1. **Synthetic missingness only** — Main results remove frames using random or consecutive synthetic masks. Real clinical frame loss may involve other patterns and partial corruption.
+2. **No learned imputation** — The main models estimate EF from the remaining frames; interpolation was evaluated only as a supplementary input mode.
 3. **Geometric ED/ES heuristic** — Tracing-based ED/ES identification relies on centroid-angle sorting and shoelace area calculation. This assumes roughly star-shaped, convex cavity contours and is not an independent clinical gold standard.
 4. **Single-center dataset** — The current pipeline is built on EchoNet-Dynamic (Stanford University). Generalization across vendors, imaging presets, and acoustic windows has not been evaluated.
 5. **CPU-only defaults** — Pinned dependencies specify CPU wheels; GPU training requires configuring an environment with CUDA-enabled PyTorch.

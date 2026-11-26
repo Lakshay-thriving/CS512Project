@@ -15,7 +15,7 @@ This project investigates whether a **missing-frame-aware temporal model** can m
 3. **Missing-frame-aware model** — Develop a temporal model (based on the Mamba state-space architecture) that receives an explicit binary mask indicating which frames are present, enabling it to handle irregular temporal inputs.
 4. **Comparative analysis** — Quantify the accuracy gap between the baseline and the proposed model across all missing-frame conditions.
 
-> **Status (November 2026):** The official R(2+1)D-18 EF baseline, missing-frame-aware Mamba, and paired official TEST evaluation are complete. The original Mamba is the main proposed model. A later phase-consistency loss was tested with a matched control and showed no clear overall benefit; see [phase-consistency results](experiments/phase_consistency/RESULTS.md). Aggregate results are included. Large model weights, the EchoNet dataset, and upstream source must be obtained separately.
+> **Status (November 2026):** The official R(2+1)D-18 EF baseline, missing-frame-aware Mamba, and paired official TEST evaluation are complete. The original Mamba is the main proposed model. A later phase-consistency loss was tested with a matched control and showed no clear overall benefit; see [phase-consistency results](experiments/phase_consistency/RESULTS.md). Aggregate results and the original models' best weights are included (weights via Git LFS). The EchoNet dataset and upstream source must be obtained separately.
 
 For a requirement-by-requirement account of what is published and what remains
 unmet, see [Assignment status](ASSIGNMENT_STATUS.md).
@@ -200,7 +200,7 @@ data/                   Dataset directory (FileList.csv, VolumeTracings.csv, Vid
 *.zip                   Dataset archives (EchoNet-Dynamic.zip)
 .venv/                  Python virtual environment
 outputs/                Generated figures, visual grids, and CSV reports
-checkpoints/            Model weights and training checkpoints
+checkpoints/            Training checkpoints; two final best weights use Git LFS
 __pycache__/            Python bytecode caches (*.pyc)
 .pytest_cache/          Pytest execution caches
 ```

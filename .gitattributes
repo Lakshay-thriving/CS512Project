@@ -1,0 +1,2 @@
+echonet_ef_full/best.pt filter=lfs diff=lfs merge=lfs -text
+outputs/mamba_full/best.pt filter=lfs diff=lfs merge=lfs -text

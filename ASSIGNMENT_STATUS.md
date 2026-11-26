@@ -6,8 +6,8 @@ artifacts that are published in Git and from assignment targets not met.
 | Assignment item | Current status | Repository evidence |
 | --- | --- | --- |
 | Official split; 32-frame clips sampled every second frame | Implemented | `scripts/train_mamba.py`, `scripts/evaluate_missing.py`, `paired_test/metrics.csv` |
-| Complete-video R(2+1)D-18 baseline | Trained and evaluated; complete TEST MAE 4.264, close to the 4.22 clip reference | `scripts/run_official_ef_mps.sh`, `paired_test/metrics.csv`; best weight is currently local only |
-| 2-D encoder, temporal selective state-space model, EF head, gap-aware change | Implemented as a **Mamba-style pure-PyTorch model** with elapsed-time decay and a gap write gate; it is not the official fused `mamba-ssm` package | `src/mamba_ef.py`, `scripts/train_mamba.py`; best weight is currently local only |
+| Complete-video R(2+1)D-18 baseline | Trained and evaluated; complete TEST MAE 4.264, close to the 4.22 clip reference | `scripts/run_official_ef_mps.sh`, `echonet_ef_full/best.pt` (Git LFS), `paired_test/metrics.csv` |
+| 2-D encoder, temporal selective state-space model, EF head, gap-aware change | Implemented as a **Mamba-style pure-PyTorch model** with elapsed-time decay and a gap write gate; it is not the official fused `mamba-ssm` package | `src/mamba_ef.py`, `scripts/train_mamba.py`, `outputs/mamba_full/best.pt` (Git LFS) |
 | Same test clips/masks and removal mode for both models | Implemented in the paired evaluation | `scripts/evaluate_missing.py`, `paired_test/metrics.csv` |
 | Main TEST tables: MAE, MSE, RMSE, R², MAPE, Pearson, prediction shift, bias, ΔMAE and relative ΔMAE at 0/10/25/50/75%, random/block | Computed and published as aggregate results | `outputs/main_eval_original/main_eval_tables.md`, `paired_test/metrics.csv` |
 | MAE-versus-missing-ratio plot and robustness AUC | Computed and published | `outputs/main_eval_original/mae_vs_missing_ratio.png`, `outputs/main_eval_original/robustness_auc.csv` |
@@ -40,5 +40,5 @@ artifacts that are published in Git and from assignment targets not met.
   is not published here. Per-video predictions and masks containing dataset
   identifiers are also omitted. The upstream EchoNet implementation must be
   obtained separately from its authors. Aggregate results and selected model
-  aggregate results are the shareable artifacts in this repository. The final
-  weights need Git LFS and are not in this push.
+  aggregate results and the two original best weights are the shareable
+  artifacts in this repository. The best weights use Git LFS.

@@ -1,0 +1,5 @@
+checkpoint,peak_allocated_mib,peak_reserved_mib
+EchoNet R(2+1)D-18 baseline,343.77,636.00
+Original Mamba,109.81,140.00
+Phase consistency,109.81,140.00
+Paired-training control,109.81,140.00

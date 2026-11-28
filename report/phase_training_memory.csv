@@ -1,0 +1,2 @@
+checkpoint,device,batch_size,peak_allocated_mib,peak_reserved_mib,epoch_benchmark_seconds,logged_20_epoch_seconds,scope
+Phase consistency,RTX A5000,4,1550.14,1954.00,383,8340,"one full training epoch before validation; two forwards, backward pass, AdamW update; full-run time includes training and validation"

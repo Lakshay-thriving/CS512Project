@@ -1,0 +1,358 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{tikz,pgfplots}
+\usepackage{xcolor}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\pgfplotsset{compat=1.16}
+\begin{document}
+\title{Gap-Aware Cardiac Function Prediction from Echocardiography Videos with Missing Frames}
+% Add student e-mail addresses below the affiliation if required.
+\author{
+\IEEEauthorblockN{Lakshay Kumar (2023csb1132) and Adithya Cheruvu (2023mcb1284)}
+\IEEEauthorblockA{Indian Institute of Technology Ropar\\
+Rupnagar, India}
+}
+\maketitle
+\begin{abstract}
+Video models for left ventricular ejection fraction (EF) estimation are usually trained on complete, regularly sampled clips. We study their behaviour when frames are missing. An R(2+1)D-18 baseline trained on complete clips is compared with a model that combines a ResNet-18 frame encoder with two Mamba-style selective state-space blocks, which use the elapsed gaps between retained frames and are trained on complete and incomplete clips. Both are evaluated on the same 1,276 EchoNet-Dynamic test clips and removal masks. On complete clips the baseline is more accurate, with a mean absolute error (MAE) of 4.26 EF points against 4.93. With 75\% of frames removed as one block, MAE is 9.51 for the baseline and 6.10 for the proposed model; for random removal it is 9.49 and 5.50. In a 261-video subset, removing eight frames around end-systole is the most damaging condition for both models. The proposed system shows substantially smaller error increases under heavy frame loss, especially when missing frames form a block. An additional phase-consistency ablation explores how cardiac-phase information might improve this further.
+\end{abstract}
+\begin{IEEEkeywords}
+echocardiography, ejection fraction, missing frames, state-space models, robustness
+\end{IEEEkeywords}
+
+\section{Introduction}
+Left ventricular EF is the fraction of end-diastolic volume (EDV) ejected by end-systole, where the end-systolic volume is ESV:
+\begin{equation}
+\mathrm{EF}=\frac{\mathrm{EDV}-\mathrm{ESV}}{\mathrm{EDV}}\times 100\%.
+\end{equation}
+It is a central measure of cardiac function, and video-based deep learning can estimate it from echocardiograms~\cite{ouyang2020}. Probe motion, breathing, acoustic shadowing, signal interference or low frame rates are possible sources of lost or unusable frames. Frame loss can remove an informative cardiac phase. If the remaining frames are simply concatenated, it also hides the time that elapsed between them.
+
+This work asks how EF error changes as frames are removed, and whether a system that is trained with incomplete clips and receives inter-frame gaps degrades less than a complete-clip video baseline. Our contributions are:
+\begin{itemize}
+\item a paired evaluation of two models under random and consecutive removal of 0--75\% of frames;
+\item a frame encoder and selective state-space regressor whose student-designed gap update changes both state decay and the write gate;
+\item analyses of gap position relative to the cardiac phase, input filling, dropout-based prediction spread and efficiency; and
+\item a matched ablation exploring a phase-aware consistency loss.
+\end{itemize}
+Our main contribution is the combination of a gap-scaled state update, a learned gap-dependent write gate, and a phase-aware evaluation of missing-frame robustness.
+
+\section{Related Work}
+\subsection{EF Estimation from Echocardiography}
+EchoNet-Dynamic introduced a public video dataset and a pipeline that uses spatiotemporal convolutions, with beat-level aggregation guided by ventricle segmentation~\cite{ouyang2020}. Its video backbone builds on R(2+1)D convolutions, which factorize 3-D filtering into spatial and temporal steps~\cite{tran2018}. Reynaud \emph{et al.} encoded individual frames and used a transformer to handle videos of arbitrary length, jointly locating key frames and estimating EF~\cite{reynaud2021}. EchoCoTr combined convolutional and transformer components and reported an MAE of 3.95 on EchoNet-Dynamic~\cite{muhtaseb2022}. These published figures use their own protocols and are not directly comparable with our one-clip evaluation.
+
+\subsection{Sequences with Gaps}
+GRU-D represents missingness with masks and time intervals inside a gated recurrent model~\cite{che2018}. Latent ordinary differential equation models evolve a hidden state continuously between irregularly spaced observations~\cite{rubanova2019}. Mamba makes state-space parameters depend on the input, giving a selective sequence model~\cite{gu2023}. Our temporal block borrows this selectivity and lets the observed frame gap scale state decay. We implement the temporal block in PyTorch with a 16-dimensional state per feature channel.
+
+\subsection{Video State-Space Models and Our Gap}
+VideoMamba applies selective state-space models to video understanding~\cite{li2024videomamba}. It motivates using these models for video, but does not address our controlled missing-frame EF setting. Our contribution is the explicit use of the elapsed original-frame gap in both the recurrent decay and a learned write gate, followed by a paired test of how error changes with the amount and cardiac-phase position of loss. The design adapts selective state updates to known frame gaps in EF regression.
+
+\subsection{Gap Addressed Here}
+We focus on the paired comparison of two EF systems on identical clips and masks, varying both the amount of missing data and its position in the cardiac cycle.
+
+\section{Problem Statement and Objectives}
+Let $V=(v_0,\dots,v_{31})$ be a sampled clip with EF label $y$, and let $m\in\{0,1\}^{32}$ mark retained frames. A model predicts $\hat y$ from the retained frames $\{v_t: m_t=1\}$; the proposed model also receives their indices $t$. We assume that missing positions are known and that retained frames are uncorrupted. The objectives are to:
+\begin{enumerate}
+\item establish complete-clip accuracy with an R(2+1)D-18 baseline;
+\item measure degradation at nominal missing ratios of 10, 25, 50 and 75\%;
+\item compare both models on identical test clips and masks;
+\item determine how gap position relative to end-diastole (ED) and end-systole (ES) affects error.
+\end{enumerate}
+Together, these objectives test both complete-clip accuracy and resilience to increasingly difficult missing-frame conditions.
+
+\section{Proposed Methodology}
+\subsection{Data and Preprocessing}
+EchoNet-Dynamic contains 10,030 apical four-chamber videos acquired at Stanford University Hospital~\cite{ouyang2020}. It is accessed under Stanford's research use agreement, which restricts redistribution; this work publishes no videos. We use the official split, with about 7,460 training, 1,288 validation and 1,276 test videos. Each clip has 32 frames sampled with stride 2 at $112\times112$ pixels. The model directly regresses the video-level EF label; it does not calculate EF from segmentations or volumes. Traced ED and ES frames are used to place masks in the position study, not as main-model training targets. Channels are normalized with training-set statistics. Training uses 12-pixel padding followed by a random crop. Each test video contributes one randomly positioned clip fixed by a per-video seed.
+
+\subsection{Missing-Frame Simulation}
+Fig.~\ref{fig:masks} illustrates why a mask must retain the original positions: joining the observed frames makes a long gap look like one ordinary step unless elapsed time is passed separately. Frames are removed at random positions or as one consecutive block. The nominal ratios 10, 25, 50 and 75\% remove 3, 8, 16 and 24 frames. In the main experiment, removed frames are deleted, so both models receive the same shortened clip. The proposed model additionally receives the original indices of retained frames.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=0.225cm,y=0.45cm]
+\foreach \lab/\y/\miss in {Complete/3/{},Random/2/{2,5,9,13,17,20,25,29},Block/1/{12,13,14,15,16,17,18,19}} {
+  \node[anchor=east,font=\scriptsize] at (-0.5,\y) {\lab};
+  \foreach \i in {0,...,31} {\fill[blue!65] (\i,\y) rectangle ++(0.82,0.62);}
+  \foreach \i in \miss {\fill[white] (\i,\y) rectangle ++(0.82,0.62);\draw[gray] (\i,\y) rectangle ++(0.82,0.62);}
+}
+\node[font=\scriptsize,anchor=west] at (0,0.3) {32 sampled positions; white = removed (8 of 32)};
+\end{tikzpicture}
+\caption{Complete, scattered and consecutive-block conditions at 25\% removal. Both models receive the same retained frames; only the proposed model also receives their original positions.}
+\label{fig:masks}
+\end{figure}
+
+\subsection{Baseline}
+The baseline is R(2+1)D-18~\cite{tran2018} with a one-output regression head, initialized from Kinetics-400 and trained only on complete clips with the EchoNet code. The upstream script uses mean squared error (MSE) and stochastic gradient descent with momentum. The project's copy was adapted for Apple MPS and for resumed training with early stopping. Training used batch size 4 for the first two epochs and 8 afterwards. It stopped after 28 epochs, and epoch 20 had the lowest validation loss.
+
+\subsection{Gap-Aware State-Space Model}
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=3.2mm,
+ box/.style={draw,rounded corners=1pt,align=center,font=\footnotesize,text width=50mm,minimum height=6mm},
+ arr/.style={-{Stealth},semithick}]
+\node[box](a){Retained frames of a 32-frame clip};
+\node[box,below=of a](b){Shared ResNet-18 encoder, 128-D per frame};
+\node[box,below=of b](c){Two selective state-space blocks (state size 16)};
+\node[box,below=of c](d){Mean over retained frames};
+\node[box,below=of d](e){LayerNorm, dropout, linear: EF};
+\draw[arr](a)--(b);\draw[arr](b)--(c);\draw[arr](c)--(d);\draw[arr](d)--(e);
+\node[draw,dashed,rounded corners=1pt,font=\footnotesize,align=center,right=4mm of c,text width=15mm](g){Frame gaps $g_t$};
+\draw[arr](g)--(c);
+\end{tikzpicture}
+\caption{Proposed model. Missing frames are removed before encoding.}
+\label{fig:arch}
+\end{figure}
+\subsubsection{Student-designed gap update}
+Fig.~\ref{fig:arch} shows the model. Unlike a sequence model that sees only the order of retained frames, our block receives the differences between their original clip indices. We use each gap twice: it scales how much old state decays and controls how strongly the current feature is written. This combination is the proposed design. The paired evaluation tests the complete trained design under matched missing-frame conditions.
+
+ A ResNet-18~\cite{he2016}, pretrained on ImageNet, maps each retained frame to a 128-D feature $x_t$. Let $t$ now index retained frames. Each block applies layer normalization and a linear projection to obtain $u_t$ and a gate $z_t$; $u$ then passes through a causal depthwise convolution of width 3 and a SiLU activation. A further projection yields $\tilde\Delta_t$, $B_t$ and $C_t$, with $\Delta_t=\mathrm{softplus}(\tilde\Delta_t)$. With elapsed gap $g_t$ in clip steps and a learned $A<0$,
+\begin{align}
+\tau_t &= \sigma(w\log g_t+b),\\
+h_t &= e^{g_t\Delta_t A}\odot h_{t-1}+\tau_t\odot(\Delta_t u_t B_t^{\top}),\label{eq:state}\\
+x'_t &= x_t+W_o\big[(h_tC_t+s\odot u_t)\odot\mathrm{SiLU}(z_t)\big],
+\end{align}
+where $\tau_t$ acts per feature channel, the exponential and the first product are elementwise over the channel-by-state matrix, $s$ is a learned skip weight and $W_o$ is the output projection. For fixed $\Delta_t$ and $A$, a longer gap causes more decay of the old state. The first retained frame is assigned $g_t=1$, so frames lost before it are not encoded; trailing losses are not encoded either. The convolution operates over neighbouring retained frames without using $g_t$. The model has 11.39 million parameters, nearly all in the frame encoder.
+
+\subsection{Training of the Proposed Model}
+At each step, a ratio is drawn uniformly from $\{0,10,25,50,75\}\%$ and a random or block pattern is chosen with equal probability. We minimize MSE with AdamW (learning rate and weight decay $10^{-4}$), reduce the rate tenfold every 15 epochs, clip the gradient norm at 5 and use batch size 4 and seed 42. The limit is 45 epochs, with at least 20 and a patience of 8. The checkpoint minimizing the average of complete-clip and mixed-missing validation MSE is selected: epoch 18 of 26, with a score of 46.29.
+
+\section{Experiments and Results}
+\subsection{Protocol and Metrics}
+We report MAE, MSE, root mean squared error (RMSE), $R^2$, mean absolute percentage error (MAPE), Pearson correlation and signed bias, the mean of prediction minus label. Prediction shift is the mean absolute change from the same model's complete-clip prediction. $\Delta$MAE is the increase over complete-clip MAE, and relative $\Delta$MAE divides it by that value. MAE, RMSE, bias and shift are in EF percentage points; MSE is in points squared. We also integrate MAE over the actual missing fraction from 0 to 0.75 by the trapezoidal rule and divide by 0.75; lower is better.
+
+\subsection{Main Comparison}
+Table~\ref{tab:results} summarizes MAE, and Tables~\ref{tab:random} and~\ref{tab:block} give all main metrics. The baseline is better on complete clips (MAE 4.264, RMSE 5.609, $R^2=0.790$, against 4.926, 6.737 and 0.696). Its complete-clip MAE is close to the 4.22 clip-level reference in the project brief, although protocols may differ. The baseline also has lower MAE for 10\% removal of either type and 25\% random removal. The proposed model is better in the other five conditions (Fig.~\ref{fig:mae}). At 75\% loss it reduces MAE by 3.99 EF points for random removal and 3.42 for block removal versus the baseline; its own increase from complete-clip MAE is only 0.58 and 1.17 points, compared with 5.23 and 5.25 for the baseline. At 75\% removal, the baseline's bias is about $-4$ points, whereas the proposed model's is 1.26 (random) and 0.09 (block). The normalized area is 6.04 against 5.09 for random removal and 6.75 against 5.43 for block removal.
+
+\begin{table}[t]
+\centering
+\caption{Test MAE in EF points ($n=1{,}276$). Lower is better.}
+\label{tab:results}
+\footnotesize
+\begin{tabular}{lcccc}\toprule
+ & \multicolumn{2}{c}{Random} & \multicolumn{2}{c}{Block}\\
+\cmidrule(r){2-3}\cmidrule{4-5}
+Removed & Baseline & Proposed & Baseline & Proposed\\\midrule
+0\% & \textbf{4.264} & 4.926 & \textbf{4.264} & 4.926\\
+10\% & \textbf{4.408} & 4.956 & \textbf{4.420} & 4.945\\
+25\% & \textbf{4.592} & 4.967 & 5.978 & \textbf{5.071}\\
+50\% & 6.633 & \textbf{5.068} & 7.636 & \textbf{5.712}\\
+75\% & 9.495 & \textbf{5.504} & 9.511 & \textbf{6.096}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=\columnwidth,height=52mm,xlabel={Frames removed (\%)},ylabel={MAE (EF points)},ymin=4,ymax=10,
+ grid=major,xtick={0,25,50,75},label style={font=\footnotesize},tick label style={font=\footnotesize},
+ legend style={font=\scriptsize,at={(0.02,0.98)},anchor=north west}]
+\addplot[blue,thick,mark=*] coordinates {(0,4.264)(9.375,4.408)(25,4.592)(50,6.633)(75,9.495)};
+\addplot[blue,thick,dashed,mark=o] coordinates {(0,4.264)(9.375,4.420)(25,5.978)(50,7.636)(75,9.511)};
+\addplot[orange!90!black,thick,mark=square*] coordinates {(0,4.926)(9.375,4.956)(25,4.967)(50,5.068)(75,5.504)};
+\addplot[orange!90!black,thick,dashed,mark=square] coordinates {(0,4.926)(9.375,4.945)(25,5.071)(50,5.712)(75,6.096)};
+\legend{Baseline random,Baseline block,Proposed random,Proposed block}
+\end{axis}
+\end{tikzpicture}
+\caption{MAE against the actual fraction of frames removed.}
+\label{fig:mae}
+\end{figure}
+
+\begin{table*}[t]
+\centering
+\caption{All main metrics under random removal. Bold marks the lower MAE.}
+\label{tab:random}
+\footnotesize
+\begin{tabular}{lccccc@{\hskip 18pt}ccccc}\toprule
+ & \multicolumn{5}{c}{R(2+1)D-18 baseline} & \multicolumn{5}{c}{Proposed (Mamba-style)}\\
+\cmidrule(r){2-6}\cmidrule{7-11}
+Metric & 0\% & 10\% & 25\% & 50\% & 75\% & 0\% & 10\% & 25\% & 50\% & 75\%\\\midrule
+MAE & $\mathbf{4.264}$ & $\mathbf{4.408}$ & $\mathbf{4.592}$ & $6.633$ & $9.495$ & $4.926$ & $4.956$ & $4.967$ & $\mathbf{5.068}$ & $\mathbf{5.504}$\\
+MSE & $31.46$ & $33.65$ & $36.36$ & $68.07$ & $130.08$ & $45.39$ & $45.96$ & $46.91$ & $49.51$ & $59.87$\\
+RMSE & $5.609$ & $5.801$ & $6.030$ & $8.250$ & $11.405$ & $6.737$ & $6.779$ & $6.849$ & $7.036$ & $7.738$\\
+$R^2$ & $0.790$ & $0.775$ & $0.757$ & $0.545$ & $0.130$ & $0.696$ & $0.693$ & $0.686$ & $0.669$ & $0.600$\\
+MAPE (\%) & $9.04$ & $9.43$ & $9.72$ & $14.15$ & $21.49$ & $10.89$ & $11.00$ & $11.10$ & $11.54$ & $12.67$\\
+Pearson $r$ & $0.891$ & $0.887$ & $0.872$ & $0.778$ & $0.531$ & $0.836$ & $0.835$ & $0.832$ & $0.824$ & $0.781$\\
+Prediction shift & $0.000$ & $1.037$ & $2.062$ & $5.492$ & $9.206$ & $0.000$ & $0.342$ & $0.684$ & $1.250$ & $2.221$\\
+Signed bias & $0.696$ & $1.190$ & $-0.632$ & $-2.950$ & $-3.735$ & $0.587$ & $0.747$ & $0.925$ & $1.234$ & $1.259$\\
+$\Delta$MAE & $0.000$ & $0.144$ & $0.328$ & $2.369$ & $5.231$ & $0.000$ & $0.029$ & $0.041$ & $0.142$ & $0.578$\\
+Relative $\Delta$MAE & $0.000$ & $0.034$ & $0.077$ & $0.555$ & $1.227$ & $0.000$ & $0.006$ & $0.008$ & $0.029$ & $0.117$\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{All main metrics under consecutive block removal. Bold marks the lower MAE.}
+\label{tab:block}
+\footnotesize
+\begin{tabular}{lccccc@{\hskip 18pt}ccccc}\toprule
+ & \multicolumn{5}{c}{R(2+1)D-18 baseline} & \multicolumn{5}{c}{Proposed (Mamba-style)}\\
+\cmidrule(r){2-6}\cmidrule{7-11}
+Metric & 0\% & 10\% & 25\% & 50\% & 75\% & 0\% & 10\% & 25\% & 50\% & 75\%\\\midrule
+MAE & $\mathbf{4.264}$ & $\mathbf{4.420}$ & $5.978$ & $7.636$ & $9.511$ & $4.926$ & $4.945$ & $\mathbf{5.071}$ & $\mathbf{5.712}$ & $\mathbf{6.096}$\\
+MSE & $31.46$ & $34.36$ & $60.68$ & $93.80$ & $129.93$ & $45.39$ & $45.68$ & $48.66$ & $63.05$ & $70.81$\\
+RMSE & $5.609$ & $5.862$ & $7.790$ & $9.685$ & $11.398$ & $6.737$ & $6.758$ & $6.976$ & $7.940$ & $8.415$\\
+$R^2$ & $0.790$ & $0.770$ & $0.594$ & $0.373$ & $0.131$ & $0.696$ & $0.695$ & $0.675$ & $0.578$ & $0.526$\\
+MAPE (\%) & $9.04$ & $9.43$ & $11.88$ & $15.81$ & $21.41$ & $10.89$ & $10.96$ & $11.25$ & $12.55$ & $13.56$\\
+Pearson $r$ & $0.891$ & $0.882$ & $0.814$ & $0.700$ & $0.540$ & $0.836$ & $0.836$ & $0.823$ & $0.766$ & $0.731$\\
+Prediction shift & $0.000$ & $1.139$ & $4.215$ & $6.685$ & $9.217$ & $0.000$ & $0.410$ & $1.065$ & $2.224$ & $3.175$\\
+Signed bias & $0.696$ & $0.767$ & $-2.968$ & $-4.160$ & $-3.955$ & $0.587$ & $0.710$ & $0.537$ & $-0.098$ & $0.086$\\
+$\Delta$MAE & $0.000$ & $0.156$ & $1.714$ & $3.372$ & $5.247$ & $0.000$ & $0.018$ & $0.144$ & $0.786$ & $1.169$\\
+Relative $\Delta$MAE & $0.000$ & $0.037$ & $0.402$ & $0.791$ & $1.231$ & $0.000$ & $0.004$ & $0.029$ & $0.159$ & $0.237$\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Agreement was summarized by Bland--Altman limits, the mean signed error $\pm1.96$ standard deviations~\cite{bland1986}, and by the 90th percentile (P90) of absolute error. On complete clips the P90 error was 9.11 for the baseline and 11.10 for the proposed model, with limits of $[-10.22,11.61]$ and $[-12.57,13.75]$. With a 75\% block removed, P90 was 17.38 and 13.87, with limits of $[-24.92,17.01]$ and $[-16.41,16.59]$. These descriptive limits show that individual predictions can still vary substantially, even when average error improves.
+
+\subsection{Position of the Missing Frames}
+ED and ES were inferred from the two expert tracings of each video as the frames with the larger and smaller polygon area. Vertices were ordered by angle about their centroid and areas computed by the shoelace formula. Each incomplete condition removes eight frames. Eligibility required ED before ES at clip positions 4--23, at least nine positions apart, with ES sampled exactly. Of 1,276 videos, 691 could not meet the placement rule, 12 lacked ED-before-ES order and 10 were too short. Of the remaining 563, the 261 that also sample ED exactly form the strict set (Table~\ref{tab:position}).
+
+\begin{table}[t]
+\centering
+\caption{Effect of gap position, strict subset ($n=261$)}
+\label{tab:position}
+\footnotesize
+\begin{tabular}{lcccc}\toprule
+ & \multicolumn{2}{c}{MAE} & \multicolumn{2}{c}{Signed bias}\\
+\cmidrule(r){2-3}\cmidrule{4-5}
+Condition & Base. & Prop. & Base. & Prop.\\\midrule
+Complete & 4.092 & 4.980 & $+0.17$ & $-0.49$\\
+Random frames & 4.392 & 4.938 & $-0.92$ & $-0.02$\\
+Random block & 6.718 & 5.291 & $-4.71$ & $-0.86$\\
+Around ED & 5.353 & 5.031 & $-3.14$ & $-0.80$\\
+Around ES & 11.161 & 7.153 & $-10.00$ & $-3.10$\\
+Mid-systole & 8.542 & 5.096 & $-7.25$ & $+0.39$\\
+Post-ES diastole & 4.446 & 4.952 & $-1.32$ & $-0.38$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Fig.~\ref{fig:position} makes the position effect visible. A block around ES raises baseline MAE from 4.09 to 11.16 and proposed MAE from 4.98 to 7.15, with negative bias for both. A mid-systole block also strongly affects the baseline. The 563-video set shows the same main pattern: around ES, MAE is 11.21 for the baseline and 6.69 for the proposed model. The post-ES block is only a proxy for diastole because the next ED is not annotated.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/position_mae.png}
+\caption{MAE by missing-frame position on the same strict 261-video subset. Each incomplete condition removes eight frames.}
+\label{fig:position}
+\end{figure}
+
+\subsection{Input Handling}
+Using the same checkpoints and 25\% masks, we compared deletion with zero (black) filling, repetition of an earlier retained frame (the first one for leading gaps) and linear interpolation (Table~\ref{tab:input}). The proposed model treats filled frames as consecutive observations. Zero filling lowers baseline block-removal MAE from 5.98 to 5.64, so deletion is not its best tested handling there. The proposed model remains more accurate for every method under block removal. For random removal, the baseline is more accurate with all four methods. Filling was not tested at 50 or 75\%. Fig.~\ref{fig:input} shows the 25\% comparison.
+
+\begin{table}[t]
+\centering
+\caption{MAE by input handling at 25\% removal ($n=1{,}276$)}
+\label{tab:input}
+\footnotesize
+\begin{tabular}{lcccc}\toprule
+Pattern, model & Delete & Zero & Repeat & Interp.\\\midrule
+Random, baseline & 4.590 & 5.038 & 4.661 & 4.594\\
+Random, proposed & 4.967 & 5.118 & 4.968 & 4.936\\
+Block, baseline & 5.976 & 5.639 & 5.708 & 5.706\\
+Block, proposed & 5.072 & 5.131 & 5.227 & 5.136\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/input_modes_mae.png}
+\caption{Input handling at 25\% missing frames. These are tests of saved checkpoints, with no retraining for each filling method.}
+\label{fig:input}
+\end{figure}
+
+\subsection{Phase-Consistency Ablation}
+This additional experiment fine-tunes the proposed checkpoint on paired complete and incomplete views of each training clip, with predictions $\hat y_c$ and $\hat y_m$:
+\begin{equation}
+\begin{split}
+\mathcal L={}&\tfrac12\big[(\hat y_c-y)^2+(\hat y_m-y)^2\big]\\
+&+\lambda q\,\big(\hat y_m-\mathrm{sg}(\hat y_c)\big)^2,
+\end{split}
+\end{equation}
+where $\mathrm{sg}$ stops gradients and $q=0$ if the mask removes the sample at, or within one raw frame of, a traced ED or ES frame; otherwise $q=1$. A treatment ($\lambda=0.25$) was matched to a control ($\lambda=0$). Both runs stopped at epoch 20 and selected epoch 9; combined validation MSE was 47.35 and 45.38, respectively. On the strict subset, treatment and control MAE were 5.083 and 5.048 (complete), 5.225 and 5.111 (gap over ED), and 6.786 and 6.962 (gap over ES). The reported paired 95\% bootstrap intervals for the ED and ES gap effects included zero. Thus, the added loss did not produce a reliable overall improvement in this experiment. On the full test set, treatment MAE was 5.06 on complete clips and 6.25 with a 75\% block removed.
+
+\subsection{Prediction Spread and Efficiency}
+We used 30 Monte Carlo dropout passes~\cite{gal2016} through the proposed model's regression head, with all other layers deterministic. Mean per-video standard deviation was 0.60--0.66 EF points, rising modestly for large blocks. Its correlation with absolute error was only 0.10--0.21. The spread summarizes variation across repeated predictions. The baseline has no dropout layer, so this analysis is shown for the proposed model. Fig.~\ref{fig:uncertainty} shows that the spread barely changes for random losses and rises modestly for large blocks.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/mc_spread.png}
+\caption{Mean standard deviation of 30 regression-head dropout predictions per video ($n=1{,}276$). This measures prediction variation, not calibrated uncertainty.}
+\label{fig:uncertainty}
+\end{figure}
+
+Table~\ref{tab:efficiency} reports the recorded efficiency data. The median network forward time uses one complete clip on Apple MPS, 10 warmups and 100 timed runs, excluding video decoding and preprocessing. Logged training times came from different hardware and are not a controlled speed comparison. A separate RTX A5000 benchmark (Table~\ref{tab:gpu-memory}) measured PyTorch peak allocated and reserved memory during inference, using one complete FP32 clip of 32 frames at $112\times112$, five warmups and 30 inference passes per checkpoint. These peaks include model and input tensors. The original Mamba's peak allocated memory was 109.81 MiB versus 343.77 MiB for the baseline (about 3.1 times lower); peak reserved memory was 140.00 versus 636.00 MiB. The phase-consistency training benchmark on the same RTX A5000 peaked at 1,550.14 MiB allocated (1.51 GiB) and 1,954.00 MiB reserved (1.91 GiB). For one full epoch at batch size 4, including both forward passes, backpropagation and the AdamW update but before validation, it took 6 min 23 s. The original 20-epoch phase-consistency run logged 2 h 19 min including training and validation. The phase-consistency run uses the same Mamba backbone, giving a useful training-memory reference. Because its paired views use two forward passes, this peak applies to that training procedure; the baseline and original Mamba training peaks were not measured.
+
+\begin{table}[t]
+\centering
+\caption{Recorded parameter counts, training logs and Apple MPS forward time.}
+\label{tab:efficiency}
+\footnotesize
+\begin{tabular}{lcc}\toprule
+Measure & Baseline & Proposed\\\midrule
+Parameters (millions) & 31.30 & 11.39\\
+Logged training (hours) & 20.02 & 0.99\\
+Median forward (ms/clip) & 164.2 & 34.3\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Peak RTX A5000 inference memory (MiB). All checkpoints used the same complete FP32 clip and measurement procedure.}
+\label{tab:gpu-memory}
+\footnotesize
+\begin{tabular}{lcc}\toprule
+Checkpoint & Allocated & Reserved\\\midrule
+R(2+1)D-18 baseline & 343.77 & 636.00\\
+Original Mamba & 109.81 & 140.00\\
+Phase consistency & 109.81 & 140.00\\
+Paired-training control & 109.81 & 140.00\\\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion}
+\subsection{Interpretation}
+The results show a trade-off. The baseline is clearly more accurate when clips are complete or lightly shortened, while the proposed system changes much less under heavy removal. The position analysis shows that which frames are lost matters as well as how many. A plausible explanation for the underestimation after an ES gap is that the smallest visible ventricle is then larger than the true end-systolic one, but we did not test this directly. The proposed model is less sensitive to an ES gap, not immune to it.
+
+\subsection{Scope and Next Steps}
+\emph{Attribution.} The comparison evaluates the two complete training pipelines. The proposed model receives frame positions and missing-frame augmentation, and the systems also differ in encoder and optimizer. As a separate control, training another R(2+1)D model with the same mix of complete and incomplete clips would help measure the effect of missing-frame training; a Mamba ablation would test the gap update.
+
+\emph{Preprocessing.} A follow-up check will confirm that short-video padding is handled consistently in training and evaluation.
+
+\emph{Statistics.} The paired test covers 1,276 videos with fixed clips and masks. Repeating training across seeds and adding paired confidence intervals would show how stable the observed gains are.
+
+\emph{Generalization.} The results use EchoNet-Dynamic and controlled synthetic frame removal. External data and real acquisition failures would test how well the findings transfer.
+
+\emph{Reproducibility.} Code, run settings, logs and aggregate metrics are available at \url{https://github.com/Lakshay-thriving/CS512Project}. Dataset access follows the EchoNet-Dynamic research use agreement.
+
+\section{Conclusion and Future Work}
+On identical EchoNet-Dynamic test clips, the proposed Mamba-style system retained substantially better accuracy than the complete-clip R(2+1)D-18 baseline under heavy frame removal. The baseline remained stronger on complete clips. Gaps around ES caused the largest errors for both models, supporting the need to evaluate missingness by cardiac phase as well as by percentage. The phase-consistency experiment provides a useful starting point for further improvement.
+
+Next, we plan to: (i) verify padding consistency; (ii) add a separate R(2+1)D control trained with the same mix of complete and incomplete clips as Mamba; (iii) ablate gap awareness over several seeds; (iv) add paired confidence intervals; (v) extend input filling tests to 50 and 75\% removal; and (vi) evaluate external data with realistic dropout.
+
+\section*{Acknowledgment}
+Mentor: Sahil, Indian Institute of Technology Ropar.
+
+An AI system, Claude (Anthropic), was used to draft the text, tables and figures of this manuscript from the project's code and saved results and to search for related work.
+
+\begin{thebibliography}{99}
+\bibitem{ouyang2020} D. Ouyang \emph{et al.}, ``Video-based AI for beat-to-beat assessment of cardiac function,'' \emph{Nature}, vol. 580, pp. 252--256, 2020.
+\bibitem{tran2018} D. Tran \emph{et al.}, ``A closer look at spatiotemporal convolutions for action recognition,'' in \emph{Proc. CVPR}, 2018, pp. 6450--6459.
+\bibitem{reynaud2021} H. Reynaud \emph{et al.}, ``Ultrasound video transformers for cardiac ejection fraction estimation,'' in \emph{MICCAI}, 2021.
+\bibitem{muhtaseb2022} R. Muhtaseb \emph{et al.}, ``EchoCoTr: Estimation of the left ventricular ejection fraction from spatiotemporal echocardiography,'' \emph{Sensors}, vol. 22, no. 9, 2022.
+\bibitem{che2018} Z. Che \emph{et al.}, ``Recurrent neural networks for multivariate time series with missing values,'' \emph{Scientific Reports}, vol. 8, 2018.
+\bibitem{rubanova2019} Y. Rubanova, R. T. Q. Chen, and D. Duvenaud, ``Latent ODEs for irregularly-sampled time series,'' in \emph{NeurIPS}, 2019.
+\bibitem{gu2023} A. Gu and T. Dao, ``Mamba: Linear-time sequence modeling with selective state spaces,'' arXiv:2312.00752, 2023.
+\bibitem{li2024videomamba} K. Li \emph{et al.}, ``VideoMamba: State space model for efficient video understanding,'' in \emph{ECCV}, 2024, pp. 237--255.
+\bibitem{he2016} K. He \emph{et al.}, ``Deep residual learning for image recognition,'' in \emph{Proc. CVPR}, 2016, pp. 770--778.
+\bibitem{bland1986} J. M. Bland and D. G. Altman, ``Statistical methods for assessing agreement between two methods of clinical measurement,'' \emph{Lancet}, vol. 327, pp. 307--310, 1986.
+\bibitem{gal2016} Y. Gal and Z. Ghahramani, ``Dropout as a Bayesian approximation: Representing model uncertainty in deep learning,'' in \emph{ICML}, 2016, pp. 1050--1059.
+\end{thebibliography}
+\end{document}

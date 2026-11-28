@@ -1,0 +1,13 @@
+*
+!requirements.txt
+!src
+!src/**
+!scripts
+!scripts/demo_mamba_video.py
+!paired_test
+!paired_test/config.json
+!echonet_ef_full
+!echonet_ef_full/best.pt
+!outputs
+!outputs/mamba_full
+!outputs/mamba_full/best.pt

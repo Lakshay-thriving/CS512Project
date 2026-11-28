@@ -1,20 +1,21 @@
+import os
 import pathlib
 import sys
 import pytest
 import torch
 
 # Ensure the project root (containing src/) is on the import path
-PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[2]
+PROJECT_ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.append(str(PROJECT_ROOT))
 
 from src.dataset import EchoNetDataset
 
-# Dataset location – assumed to be `data/raw/EchoNet-Dynamic` under the project root
-DATA_ROOT = pathlib.Path.cwd() / "data" / "raw" / "EchoNet-Dynamic"
+DATA_ROOT = pathlib.Path(os.environ.get("ECHONET_DATA_DIR", PROJECT_ROOT / "EchoNet-Dynamic"))
 
 @pytest.fixture(scope="module")
 def dataset_root():
-    assert DATA_ROOT.is_dir(), f"Dataset root not found at {DATA_ROOT}"
+    if not DATA_ROOT.is_dir():
+        pytest.skip(f"EchoNet-Dynamic is not installed at {DATA_ROOT}")
     return DATA_ROOT
 
 def test_split_counts(dataset_root):

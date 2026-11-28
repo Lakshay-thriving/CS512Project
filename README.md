@@ -32,6 +32,9 @@ Our model is a **pure PyTorch Mamba-style implementation**, with state updates t
 - `scripts/run_official_ef_mps.sh`: a launcher for the original baseline on Apple Silicon.
 - `paired_test/metrics.csv` and `outputs/`: aggregate results, figures, and experiment settings.
 - `echonet_ef_full/best.pt` and `outputs/mamba_full/best.pt`: the selected weights, stored with Git LFS.
+- `echonet_ef_full/checkpoint.pt` and `outputs/mamba_full/latest.pt`: final resumable training checkpoints, also stored with Git LFS.
+- `Dockerfile` and `DEPLOYMENT.md`: a CPU container and steps for running the saved models on an approved input video.
+- `report/report.tex` and `Team9_Report.pdf`: editable report source and final report.
 - `tests/`: checks for dataset loading, masks, and tracing logic.
 
 The [assignment status](ASSIGNMENT_STATUS.md) lists completed work and open limits. The [additional evaluation notes](scripts/README_additional_eval.md) cover frame position, input handling, uncertainty, and efficiency.
@@ -65,7 +68,9 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-`requirements.txt` pins a CPU PyTorch build. For CUDA or Apple Silicon training, install a compatible PyTorch and Torchvision pair for your machine. The upstream EchoNet code has additional dependencies; install those in the same environment before running the baseline or paired evaluation. Its older pinned requirements may need adjustment for a current Python version.
+`requirements.txt` lists the versions used in the local Python 3.10 environment. For CUDA, install a compatible PyTorch and Torchvision pair for your GPU. The upstream EchoNet code is needed for the baseline and paired evaluation. Its older pinned requirements may need adjustment for a current Python version.
+
+For a single-video demo using the saved models, including a Docker option, see [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ### Run the saved-model comparison
 
